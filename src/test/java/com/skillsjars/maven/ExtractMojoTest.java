@@ -669,6 +669,84 @@ public class ExtractMojoTest {
         assertTrue("Transitive dependency should be extracted", Files.exists(transitiveExtracted));
     }
 
+    @Test
+    public void testRefusesDotDotSkillNameWithUseSkillsNameAsDirectory() throws Exception {
+        // The skill root "x/.." makes the skill directory name ".." which resolves to the output's parent
+        File jarFile = createCraftedJar("dotdot-name", "META-INF/skills/x/../SKILL.md", "META-INF/skills/x/../escaped.txt");
+        assertRefusedWithoutSideEffects(jarFile, true, "META-INF/skills/x/../SKILL.md");
+    }
+
+    @Test
+    public void testRefusesDotDotSegmentsInRemainder() throws Exception {
+        File jarFile = createCraftedJar("dotdot-remainder",
+                "META-INF/skills/org/repo/skill/SKILL.md", "META-INF/skills/org/repo/skill/../../escaped.txt");
+        assertRefusedWithoutSideEffects(jarFile, false, "META-INF/skills/org/repo/skill/../../escaped.txt");
+    }
+
+    @Test
+    public void testRefusesAbsoluteRemainder() throws Exception {
+        // Path.resolve of an absolute path ignores the skill directory
+        String absolute = new File(testDir, "escaped.txt").getAbsolutePath().replace(File.separatorChar, '/');
+        String entryName = "META-INF/skills/org/repo/skill/" + (absolute.startsWith("/") ? absolute : "/" + absolute);
+        File jarFile = createCraftedJar("absolute-remainder", "META-INF/skills/org/repo/skill/SKILL.md", entryName);
+        assertRefusedWithoutSideEffects(jarFile, false, entryName);
+    }
+
+    @Test
+    public void testRefusesBackslashInPath() throws Exception {
+        // A backslash is a separator on Windows, so "..\..\escaped.txt" would leave the skill directory there
+        String entryName = "META-INF/skills/org/repo/skill/..\\..\\escaped.txt";
+        File jarFile = createCraftedJar("backslash", "META-INF/skills/org/repo/skill/SKILL.md", entryName);
+        assertRefusedWithoutSideEffects(jarFile, false, entryName);
+    }
+
+    // Runs the mojo on a crafted jar and checks it is refused before anything is deleted or written
+    private void assertRefusedWithoutSideEffects(File jarFile, boolean useSkillsNameAsDirectory, String entryName) throws Exception {
+        File outputDir = new File(testDir, "output");
+        assertTrue(outputDir.mkdirs());
+
+        File outside = new File(testDir, "outside.txt");
+        Files.write(outside.toPath(), "should not be deleted".getBytes());
+        File existing = new File(outputDir, "existing-file.txt");
+        Files.write(existing.toPath(), "should not be deleted".getBytes());
+        File existingSkill = new File(outputDir, "skillsjars__org__repo__skill/old-file.txt");
+        assertTrue(existingSkill.getParentFile().mkdirs());
+        Files.write(existingSkill.toPath(), "should not be deleted".getBytes());
+
+        ExtractMojo mojo = createExtractMojo(outputDir, "crafted", jarFile);
+        mojo.setUseSkillsNameAsDirectory(useSkillsNameAsDirectory);
+
+        try {
+            mojo.execute();
+            fail("Should have refused the jar with an unsafe path");
+        } catch (MojoExecutionException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("com.skillsjars:crafted"));
+            assertTrue(e.getMessage(), e.getMessage().contains(entryName));
+        }
+
+        assertTrue("File outside the output directory should not be deleted", outside.exists());
+        assertTrue("Jar outside the output directory should not be deleted", jarFile.exists());
+        assertTrue("Output directory should not be deleted", existing.exists());
+        assertTrue("Skill directory should not be deleted before refusing", existingSkill.exists());
+        assertFalse("Nothing should be written outside the output directory", new File(testDir, "escaped.txt").exists());
+        try (Stream<Path> files = Files.walk(testDir.toPath())) {
+            assertTrue("Nothing from the crafted jar should be written",
+                    files.noneMatch(p -> p.getFileName().toString().contains("escaped.txt")));
+        }
+    }
+
+    private File createCraftedJar(String name, String... entryNames) throws Exception {
+        File jarFile = new File(testDir, name + ".jar");
+        try (JarOutputStream jos = new JarOutputStream(new FileOutputStream(jarFile))) {
+            for (String entryName : entryNames) {
+                jos.putNextEntry(new JarEntry(entryName));
+                jos.write("crafted".getBytes());
+                jos.closeEntry();
+            }
+        }
+        return jarFile;
+    }
+
     private File createTestSkillsJar(String name) throws Exception {
         return createTestSkillsJar(name, "META-INF/resources/skills/org/repo/skill/");
     }

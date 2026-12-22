@@ -41,6 +41,8 @@ The structure inside SkillsJars is a path like `META-INF/skills/ORG/REPO/SKILL` 
 
 On extraction, each individual skill directory is deleted and re-extracted. Other files in the output directory are preserved.
 
+A SkillsJar whose path under the skills prefix has an empty, `.` or `..` segment, a leading `/`, or a `\`, `:` or control character fails the extraction before anything from it is deleted or written, so a jar can't delete or write outside the output directory.
+
 Maven does not allow multiple versions of the same jar on the classpath.
 
 On extract, if two SkillsJars have overlapping paths, then an error is thrown.

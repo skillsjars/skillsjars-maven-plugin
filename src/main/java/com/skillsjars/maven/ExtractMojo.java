@@ -152,7 +152,7 @@ public class ExtractMojo extends AbstractMojo {
         }
 
         // First pass: find all SKILL.md files to identify skill roots
-        Map<String, String> skillRoots = identifySkillRoots(jarFile, useSkillsNameAsDirectory);
+        Map<String, String> skillRoots = identifySkillRoots(artifact, jarFile, useSkillsNameAsDirectory);
 
         // Skip if no skills found
         if (skillRoots.isEmpty()) {
@@ -166,7 +166,24 @@ public class ExtractMojo extends AbstractMojo {
         return true;
     }
 
-    private static Map<String, String> identifySkillRoots(File jarFile, Boolean useSkillsNameAsDirectory) throws IOException {
+    // Refuses a path that could resolve outside its base directory: an empty, "." or ".." segment,
+    // a leading '/', or a segment with '\\', ':' (Windows separators and drive letters) or a control character.
+    private static void checkSafePath(Artifact artifact, String entryName, String path) throws MojoExecutionException {
+        boolean safe = !path.startsWith("/");
+        for (String segment : path.split("/", -1)) {
+            if (segment.isEmpty() || segment.equals(".") || segment.equals("..")
+                    || segment.indexOf('\\') >= 0 || segment.indexOf(':') >= 0
+                    || segment.chars().anyMatch(Character::isISOControl)) {
+                safe = false;
+            }
+        }
+        if (!safe) {
+            throw new MojoExecutionException(String.format("Unsafe path in %s: %s", artifact, entryName));
+        }
+    }
+
+    private static Map<String, String> identifySkillRoots(Artifact artifact, File jarFile, Boolean useSkillsNameAsDirectory)
+            throws IOException, MojoExecutionException {
         Map<String, String> skillRoots = new HashMap<>();
         try (JarFile jar = new JarFile(jarFile)) {
             Enumeration<JarEntry> entries = jar.entries();
@@ -174,6 +191,17 @@ public class ExtractMojo extends AbstractMojo {
                 JarEntry entry = entries.nextElement();
                 String entryName = entry.getName();
                 String prefix = matchSkillsPrefix(entryName);
+
+                // Validate every path under the skills prefix (skill roots and the files under them) before anything is deleted or written
+                if (prefix != null) {
+                    String relativePath = entryName.substring(prefix.length());
+                    if (entry.isDirectory() && relativePath.endsWith("/")) {
+                        relativePath = relativePath.substring(0, relativePath.length() - 1);
+                    }
+                    if (!relativePath.isEmpty()) {
+                        checkSafePath(artifact, entryName, relativePath);
+                    }
+                }
 
                 if (prefix != null && entryName.endsWith("/SKILL.md")) {
                     String relativePath = entryName.substring(prefix.length());
@@ -184,6 +212,7 @@ public class ExtractMojo extends AbstractMojo {
                     } else {
                         skillsDirName = String.format("skillsjars__%s", skillRoot.replace("/", "__"));
                     }
+                    checkSafePath(artifact, entryName, skillsDirName);
                     skillRoots.put(skillRoot + "/", skillsDirName);
                 }
             }
@@ -231,6 +260,14 @@ public class ExtractMojo extends AbstractMojo {
                 String remainder = relativePath.substring(skillRoot.length());
                 Path skillDir = outputPath.resolve(skillDirName);
                 Path targetPath = skillDir.resolve(remainder);
+
+                // Second guard: the skill directory is a direct child of the output directory and the file is inside it
+                Path normalizedOutput = outputPath.toAbsolutePath().normalize();
+                Path normalizedSkillDir = skillDir.toAbsolutePath().normalize();
+                if (!normalizedOutput.equals(normalizedSkillDir.getParent())
+                        || !targetPath.toAbsolutePath().normalize().startsWith(normalizedSkillDir)) {
+                    throw new MojoExecutionException(String.format("Unsafe path in %s: %s", artifact, entryName));
+                }
 
                 // Delete the skill directory before first extraction
                 if (!deletedSkillDirs.contains(skillDirName)) {
