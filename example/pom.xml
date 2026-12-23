@@ -15,7 +15,7 @@
             <plugin>
                 <groupId>com.skillsjars</groupId>
                 <artifactId>maven-plugin</artifactId>
-                <version>0.0.8</version>
+                <version>0.0.9</version>
                 <dependencies>
                     <dependency>
                         <groupId>com.skillsjars</groupId>
@@ -30,7 +30,7 @@
                     <dependency>
                         <groupId>com.jamesward</groupId>
                         <artifactId>skills</artifactId>
-                        <version>0.0.33</version>
+                        <version>0.0.34</version>
                     </dependency>
                 </dependencies>
             </plugin>
