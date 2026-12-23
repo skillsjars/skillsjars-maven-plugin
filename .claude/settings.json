@@ -1,6 +1,7 @@
 {
   "enabledMcpjsonServers": [
-    "javadocs"
+    "javadocs",
+    "skills"
   ],
   "permissions": {
     "allow": [
